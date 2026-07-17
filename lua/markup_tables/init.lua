@@ -43,4 +43,8 @@ M.add_line_post = function()
 	run("add_line_post")
 end
 
+M.remove_column = function()
+	run("remove_column")
+end
+
 return M

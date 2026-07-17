@@ -129,4 +129,29 @@ T["adds a column right"] = function()
 	eq(expected, actual)
 end
 
+T["deletes a column"] = function()
+	state.set_text(
+		[[
+| This | is  | a   | table. |
+| ---- | --- | --- | ------ |
+| This | is  | the | line.  |
+]],
+		"markdown"
+	)
+
+	state.set_cursor({ 3, 10 })
+
+	markup_tables.remove_column()
+
+	local actual = state.get_buf_text()
+
+	local expected = [[
+| This | a   | table. |
+| --- | --- | ------ |
+| This | the | line.  |
+]]
+
+	eq(expected, actual)
+end
+
 return T

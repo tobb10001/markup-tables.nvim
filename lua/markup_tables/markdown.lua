@@ -14,6 +14,18 @@ local function prepare_buffer()
 	return bufnr, node
 end
 
+---Find the table that the cursor is currently on.
+---@param node TSNode The node that the cursor is currently on.
+---@return TSNode
+local function get_table(node)
+	---@type TSNode?
+	local table_ = node
+	while table_ and table_:type() ~= "pipe_table" do
+		table_ = table_:parent()
+	end
+	return assert(table_)
+end
+
 ---Find the row that the cursor is currently on.
 ---@param node TSNode The node that the cursor is currently on.
 ---@return TSNode
@@ -25,6 +37,67 @@ local function get_line(node)
 	end
 
 	return assert(line)
+end
+
+---Find the cell that the cursor is currently on.
+---@param node TSNode The node that the cursor is currently on.
+---@return TSNode
+local function get_cell(node)
+	local line = get_line(node)
+	local cell = line:child_with_descendant(node)
+	assert(cell, "couldn't find the cell that the cursor is on")
+	assert(
+		cell:type() == "pipe_table_cell",
+		"the cursor appears to be on " .. cell:type() .. " instead of pipe_table_delimiter_cell"
+	)
+	return cell
+end
+
+---Find out the index of the given cell within the given line.
+---@param cell TSNode
+---@param line TSNode
+---@return integer
+local function get_cell_index(cell, line)
+	local cell_index = 0
+	for child in line:iter_children() do
+		if child:type() == "pipe_table_cell" then
+			cell_index = cell_index + 1
+			if child:equal(cell) then
+				break
+			end
+		end
+	end
+	return cell_index
+end
+
+---@param table_ TSNode
+---@param index integer
+---@return TSNode[]
+local function get_cells_by_index(table_, index)
+	---@type TSNode[]
+	local cells = {}
+	for child in table_:iter_children() do
+		if child:type() == "pipe_table_row" or child:type() == "pipe_table_header" then
+			local cell_counter = 0
+			for child2 in child:iter_children() do
+				if child2:type() == "pipe_table_cell" then
+					cell_counter = cell_counter + 1
+					if cell_counter == index then
+						cells[#cells + 1] = child2
+					end
+				end
+			end
+		elseif child:type() == "pipe_table_delimiter_row" then
+			-- For the delimiter, all cells are semantically identicall, so we can just put it whereever.
+			for child2 in child:iter_children() do
+				if child2:type() == "pipe_table_delimiter_cell" then
+					cells[#cells + 1] = child2
+					break
+				end
+			end
+		end
+	end
+	return cells
 end
 
 ---Add a line to the table, where offset defines the distance from
@@ -65,65 +138,11 @@ end
 local function add_column(direction)
 	local bufnr, node = prepare_buffer()
 
-	-- Find the table that the cursor is currently on.
-	-- We'll need that later.
-	---@type TSNode?
-	local table_ = node
-	while table_ and table_:type() ~= "pipe_table" do
-		table_ = table_:parent()
-	end
-
-	if not table_ then
-		vim.notify("The cursor does not appear to be on a table.", vim.log.levels.ERROR)
-		return
-	end
-	assert(table_)
-
+	local table_ = get_table(node)
 	local line = get_line(node)
-
-	-- Find the cell that the cursor is currently on.
-	local cursor_cell = line:child_with_descendant(node)
-	assert(cursor_cell, "couldn't find the cell that the cursor is on")
-	assert(
-		cursor_cell:type() == "pipe_table_cell",
-		"the cursor appears to be on " .. cursor_cell:type() .. " instead of pipe_table_delimiter_cell"
-	)
-
-	-- Figure out the index of this cell.
-	local cell_index = 0
-	for child in line:iter_children() do
-		if child:type() == "pipe_table_cell" then
-			cell_index = cell_index + 1
-			if child:equal(cursor_cell) then
-				break
-			end
-		end
-	end
-
-	-- Find all cells before/after which to insert cells.
-	---@type TSNode[]
-	local cells = {}
-	for child in table_:iter_children() do
-		if child:type() == "pipe_table_row" or child:type() == "pipe_table_header" then
-			local cell_counter = 0
-			for child2 in child:iter_children() do
-				if child2:type() == "pipe_table_cell" then
-					cell_counter = cell_counter + 1
-					if cell_counter == cell_index then
-						cells[#cells + 1] = child2
-					end
-				end
-			end
-		elseif child:type() == "pipe_table_delimiter_row" then
-			-- For the delimiter, all cells are semantically identicall, so we can just put it whereever.
-			for child2 in child:iter_children() do
-				if child2:type() == "pipe_table_delimiter_cell" then
-					cells[#cells + 1] = child2
-					break
-				end
-			end
-		end
-	end
+	local cursor_cell = get_cell(node)
+	local cell_index = get_cell_index(cursor_cell, line)
+	local cells = get_cells_by_index(table_, cell_index)
 
 	for i = #cells, 1, -1 do
 		local cell = cells[i]
@@ -156,8 +175,41 @@ end
 function M.add_column_pre()
 	add_column(PRE)
 end
+
 function M.add_column_post()
 	add_column(POST)
+end
+
+function M.remove_column()
+	local bufnr, node = prepare_buffer()
+
+	local table_ = get_table(node)
+	local cursor_line = get_line(node)
+	local cursor_cell = get_cell(node)
+	local cell_index = get_cell_index(cursor_cell, cursor_line)
+	local cells = get_cells_by_index(table_, cell_index)
+
+	local ranges = {}
+	for _, cell in ipairs(cells) do
+		local start_row, start_col, end_row, end_col = cell:range()
+		if cell:type() == "pipe_table_cell" then
+			start_col = start_col - 1
+			end_col = end_col + 1
+		else
+			start_col = start_col - 1
+			end_col = end_col + 2
+		end
+		ranges[#ranges + 1] = {
+			start_row = start_row,
+			start_col = start_col,
+			end_row = end_row,
+			end_col = end_col,
+		}
+	end
+
+	for _, range in ipairs(ranges) do
+		vim.api.nvim_buf_set_text(bufnr, range.start_row, range.start_col, range.end_row, range.end_col, { "" })
+	end
 end
 
 return M
