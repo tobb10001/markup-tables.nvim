@@ -79,4 +79,54 @@ T["adds a line above"] = function()
 	eq(expected, actual)
 end
 
+T["adds a column left"] = function()
+	state.set_text(
+		[[
+| This | is  | a   | table. |
+| ---- | --- | --- | ------ |
+| This | is  | the | line.  |
+]],
+		"markdown"
+	)
+
+	state.set_cursor({ 3, 10 })
+
+	markup_tables.add_column_pre()
+
+	local actual = state.get_buf_text()
+
+	local expected = [[
+| This | cell1 | is  | a   | table. |
+| --- | ---- | --- | --- | ------ |
+| This | cell3 | is  | the | line.  |
+]]
+
+	eq(expected, actual)
+end
+
+T["adds a column right"] = function()
+	state.set_text(
+		[[
+| This | is  | a   | table. |
+| ---- | --- | --- | ------ |
+| This | is  | the | line.  |
+]],
+		"markdown"
+	)
+
+	state.set_cursor({ 3, 10 })
+
+	markup_tables.add_column_post()
+
+	local actual = state.get_buf_text()
+
+	local expected = [[
+| This | is  | cell1 | a   | table. |
+| ---- | --- | --- | --- | ------ |
+| This | is  | cell3 | the | line.  |
+]]
+
+	eq(expected, actual)
+end
+
 return T

@@ -1,18 +1,24 @@
 local M = {}
 
----Add a line to the table, where offset defines the distance from
----the line that the cursor is currently on.
----@param offset integer
-local function add_line(offset)
+local PRE = 1
+local POST = 2
+
+-- NOTE: Happy Path: For now we always assume that the table is rectangular.
+-- We should probably check that beforehand though.
+
+---@return integer, TSNode
+local function prepare_buffer()
 	local bufnr = vim.api.nvim_get_current_buf()
 	local _ = vim.treesitter.get_parser(bufnr):parse()
-	local node = vim.treesitter.get_node()
+	local node = assert(vim.treesitter.get_node(), "cursor not on a node?")
+	return bufnr, node
+end
 
-	if not node then
-		vim.notify("Couldn't find Tree-Sitter node for the current cursor position.", vim.log.levels.ERROR)
-		return
-	end
-	assert(node)
+---Add a line to the table, where offset defines the distance from
+---the line that the cursor is currently on.
+---@param direction integer
+local function add_line(direction)
+	local bufnr, node = prepare_buffer()
 
 	-- Find the row that the cursor is currently on.
 	---@type TSNode?
@@ -37,15 +43,130 @@ local function add_line(offset)
 
 	-- Insert it.
 	local row, _, _ = line:start()
-	vim.api.nvim_buf_set_lines(bufnr, row + offset, row + offset, false, { new_line_str })
+	if direction == PRE then
+	-- nothing
+	elseif direction == POST then
+		row = row + 1
+	end
+	vim.api.nvim_buf_set_lines(bufnr, row, row, false, { new_line_str })
 end
 
 function M.add_line_pre()
-	add_line(0)
+	add_line(PRE)
 end
 
 function M.add_line_post()
-	add_line(1)
+	add_line(POST)
+end
+
+---@param direction integer
+local function add_column(direction)
+	local bufnr, node = prepare_buffer()
+
+	-- Find the table that the cursor is currently on.
+	-- We'll need that later.
+	---@type TSNode?
+	local table_ = node
+	while table_ and table_:type() ~= "pipe_table" do
+		table_ = table_:parent()
+	end
+
+	if not table_ then
+		vim.notify("The cursor does not appear to be on a table.", vim.log.levels.ERROR)
+		return
+	end
+	assert(table_)
+
+	-- Find the row that the cursor is currently on.
+	---@type TSNode?
+	local line = node
+	while line and line:type() ~= "pipe_table_row" do
+		line = line:parent()
+	end
+
+	if not line then
+		vim.notify("The cursor does not appear to be on a table row.", vim.log.levels.ERROR)
+		return
+	end
+	assert(line)
+
+	-- Find the cell that the cursor is currently on.
+	local cursor_cell = line:child_with_descendant(node)
+	assert(cursor_cell, "couldn't find the cell that the cursor is on")
+	assert(
+		cursor_cell:type() == "pipe_table_cell",
+		"the cursor appears to be on " .. cursor_cell:type() .. " instead of pipe_table_delimiter_cell"
+	)
+
+	-- Figure out the index of this cell.
+	local cell_index = 0
+	for child in line:iter_children() do
+		if child:type() == "pipe_table_cell" then
+			cell_index = cell_index + 1
+			if child:equal(cursor_cell) then
+				break
+			end
+		end
+	end
+
+	-- Find all cells before/after which to insert cells.
+	---@type TSNode[]
+	local cells = {}
+	for child in table_:iter_children() do
+		if child:type() == "pipe_table_row" or child:type() == "pipe_table_header" then
+			local cell_counter = 0
+			for child2 in child:iter_children() do
+				if child2:type() == "pipe_table_cell" then
+					cell_counter = cell_counter + 1
+					if cell_counter == cell_index then
+						cells[#cells + 1] = child2
+					end
+				end
+			end
+		elseif child:type() == "pipe_table_delimiter_row" then
+			-- For the delimiter, all cells are semantically identicall, so we can just put it whereever.
+			for child2 in child:iter_children() do
+				if child2:type() == "pipe_table_delimiter_cell" then
+					cells[#cells + 1] = child2
+					break
+				end
+			end
+		end
+	end
+
+	for i = #cells, 1, -1 do
+		local cell = cells[i]
+
+		--- The TS markdown grammar does not appear to be very consistent which characters are or are
+		--- not part of the cell node. Therefore, based on observations, we sometimes do or do not
+		--- insert delimiting pipes and spaces.
+
+		local row, column, new_cell_text
+		if direction == PRE then
+			row, column, _ = cell:start()
+
+			if cell:type() == "pipe_table_cell" then
+				new_cell_text = "cell" .. i .. " | "
+			else -- "pipe_table_delimiter_cell"
+				new_cell_text = "--- | "
+			end
+		else
+			row, column, _ = cell:end_()
+			if cell:type() == "pipe_table_cell" then
+				new_cell_text = "| cell" .. i .. " "
+			else
+				new_cell_text = " | ---"
+			end
+		end
+		vim.api.nvim_buf_set_text(bufnr, row, column, row, column, { new_cell_text })
+	end
+end
+
+function M.add_column_pre()
+	add_column(PRE)
+end
+function M.add_column_post()
+	add_column(POST)
 end
 
 return M

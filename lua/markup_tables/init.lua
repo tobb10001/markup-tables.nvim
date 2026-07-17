@@ -27,6 +27,14 @@ local function run(name)
 	func()
 end
 
+M.add_column_pre = function()
+	run("add_column_pre")
+end
+
+M.add_column_post = function()
+	run("add_column_post")
+end
+
 M.add_line_pre = function()
 	run("add_line_pre")
 end
