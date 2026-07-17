@@ -14,24 +14,26 @@ local function prepare_buffer()
 	return bufnr, node
 end
 
----Add a line to the table, where offset defines the distance from
----the line that the cursor is currently on.
----@param direction integer
-local function add_line(direction)
-	local bufnr, node = prepare_buffer()
-
-	-- Find the row that the cursor is currently on.
+---Find the row that the cursor is currently on.
+---@param node TSNode The node that the cursor is currently on.
+---@return TSNode
+local function get_line(node)
 	---@type TSNode?
 	local line = node
 	while line and line:type() ~= "pipe_table_row" do
 		line = line:parent()
 	end
 
-	if not line then
-		vim.notify("The cursor does not appear to be on a table row.", vim.log.levels.ERROR)
-		return
-	end
-	assert(line)
+	return assert(line)
+end
+
+---Add a line to the table, where offset defines the distance from
+---the line that the cursor is currently on.
+---@param direction integer
+local function add_line(direction)
+	local bufnr, node = prepare_buffer()
+
+	local line = get_line(node)
 
 	-- Build the new row to insert.
 	local num_cells = line:named_child_count() -- Assuming that all named children are cells. Idk what else would be there.
@@ -77,18 +79,7 @@ local function add_column(direction)
 	end
 	assert(table_)
 
-	-- Find the row that the cursor is currently on.
-	---@type TSNode?
-	local line = node
-	while line and line:type() ~= "pipe_table_row" do
-		line = line:parent()
-	end
-
-	if not line then
-		vim.notify("The cursor does not appear to be on a table row.", vim.log.levels.ERROR)
-		return
-	end
-	assert(line)
+	local line = get_line(node)
 
 	-- Find the cell that the cursor is currently on.
 	local cursor_cell = line:child_with_descendant(node)
