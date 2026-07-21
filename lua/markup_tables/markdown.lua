@@ -180,6 +180,14 @@ function M.add_column_post()
 	add_column(POST)
 end
 
+function M.remove_line()
+	-- NOTE: To be consistent, in the future we might wanna check if we're on a table.
+	-- We do that in all other cases out of necessity, so the behaviour here might
+	-- be surprising.
+	local cursor_line = vim.api.nvim_win_get_cursor(0)[1]
+	vim.api.nvim_buf_set_lines(0, cursor_line - 1, cursor_line, false, {})
+end
+
 function M.remove_column()
 	local bufnr, node = prepare_buffer()
 

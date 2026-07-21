@@ -53,6 +53,32 @@ T["adds a line below"] = function()
 	eq(expected, actual)
 end
 
+T["deletes a line"] = function()
+	state.set_text(
+		[[
+| This | is  | a       | table. |
+| ---- | --- | ------- | ------ |
+| This | is  | the     | line.  |
+| This | is  | another | line . |
+]],
+		"markdown"
+	)
+
+	state.set_cursor({ 3, 1 })
+
+	markup_tables.remove_line()
+
+	local actual = state.get_buf_text()
+
+	local expected = [[
+| This | is  | a       | table. |
+| ---- | --- | ------- | ------ |
+| This | is  | another | line . |
+]]
+
+	eq(expected, actual)
+end
+
 T["adds a line above"] = function()
 	state.set_text(
 		[[
